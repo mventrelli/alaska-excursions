@@ -119,6 +119,18 @@ body.is-locked .vote { opacity: .8; }
 .plan-toggle:disabled { opacity: .6; cursor: not-allowed; }
 .diy-note { flex: 0 0 auto; font-size: .78rem; color: var(--ink-soft); white-space: nowrap; }
 
+.food-port { margin: 18px 0 26px; }
+.food-port h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.6rem; }
+.food-port .when { font-weight: 600; color: var(--glacier); }
+.food-tip { margin: 4px 0 10px; color: var(--ink-soft); }
+.food-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.food-card { display: grid; grid-template-columns: 40px 1fr; gap: 10px; background: var(--surface); border: 2px solid var(--line); border-radius: 16px; padding: 12px; }
+.food-card .ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 1.35rem; background: var(--pink-soft); }
+.food-card h4 { margin: 0; font-size: 1.02rem; font-weight: 600; }
+.food-card .desc { margin: 6px 0 8px; }
+.map { display: inline-block; font-weight: 600; font-size: .9rem; color: var(--glacier); text-decoration: none; border: 2px solid var(--glacier); border-radius: 999px; padding: 3px 12px; }
+.map:hover { background: var(--glacier); color: #fff; }
+
 /* ── Mode switch ── */
 .modes { display: flex; justify-content: center; margin: 18px 0 4px; }
 .seg { display: inline-flex; background: var(--surface); border: 2px solid var(--ink); border-radius: 999px; padding: 3px; gap: 2px; box-shadow: var(--shadow); }
@@ -324,6 +336,7 @@ footer p { max-width: 70ch; margin: 6px auto; }
 <div class="modes"><div class="seg" role="group" aria-label="View">
   <button type="button" data-mode="vote" aria-pressed="true">Vote</button>
   <button type="button" data-mode="results" aria-pressed="false">Family results</button>
+  <button type="button" data-mode="food" aria-pressed="false">Food guide</button>
 </div></div>
 
 <div id="voteView">
@@ -338,6 +351,13 @@ footer p { max-width: 70ch; margin: 6px auto; }
     <p class="locked-note" id="lockedNote" role="status" hidden></p>
     <div class="ports" role="tablist" aria-label="Ports" id="portTabs"></div>
     <div id="portView"></div>
+  </div>
+</div>
+
+<div id="foodView" hidden>
+  <div class="wrap results">
+    <div class="port-head"><h2>Food guide</h2><p>Where to eat and drink in each port, for when we’re off the ship. Hours change, so tap Map to check before walking over.</p></div>
+    <div id="foodPorts"></div>
   </div>
 </div>
 
@@ -381,7 +401,7 @@ const PORTS = [
 // col: hal = Holland America, ind = independent, diy = on our own
 const ITEMS = [
   // ───────── JUNEAU · Holland America ─────────
-  { id: "jnu-h1", port: "jnu", col: "hal", n: "Whale Watching & Wildlife Quest", p: 214.95, d: "4 hr", l: "Easy", c: "whale", booked: "Dad & Molly bought this for everyone",
+  { id: "jnu-h1", port: "jnu", col: "hal", n: "Whale Watching & Wildlife Quest", p: 214.95, d: "4 hr", l: "Easy", c: "whale", booked: "Mark & Molly bought this for everyone",
     t: "Catamaran from Auke Bay into Stephens Passage, one of the best humpback feeding grounds in Alaska. Warm cabin, big windows, naturalist on board.",
     m: "Whale sighting guaranteed June through August or $100 cash back. Restrooms on board." },
   { id: "jnu-h2", port: "jnu", col: "hal", n: "Evening Whale Quest with Alaska Cuisine", p: 239.95, d: "3½ hr", l: "Easy", c: "whale", x: ["Dinner"],
@@ -790,7 +810,7 @@ const ITEMS = [
   const COLS = [
     { id: "hal", name: "Holland America", short: "Holland America", sub: "Booked through the ship. They wait for us if a tour runs late." },
     { id: "ind", name: "Independent", short: "Independent", sub: "Local operators, often cheaper. Check each one’s return-to-ship promise." },
-    { id: "diy", name: "On our own", short: "On our own", sub: "No booking needed. Costs are rough and don’t count toward the $400." },
+    { id: "diy", name: "On our own", short: "On our own", sub: "Free or cheap things to do on our own. Restaurants are in the Food guide tab." },
   ];
   const ICONS = { whale: "🐋", glacier: "🧊", wildlife: "🐻", food: "🦀", drink: "🍺", culture: "🪶", town: "🏘️", scenic: "🏔️", hike: "🥾", water: "🛶", thrill: "⚡", air: "✈️", dogs: "🐕", gold: "⛏️", fish: "🎣", garden: "🌸" };
   const GROUPS = [
@@ -808,7 +828,9 @@ const ITEMS = [
   const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
   const BOOKED = ITEMS.filter(i => i.booked);
   const bookedWhalePorts = new Set(BOOKED.filter(i => i.c === "whale").map(i => i.port));
-  const votable = id => !!byId[id] && !byId[id].booked;
+  const isFood = i => i.col === "diy" && (i.c === "food" || i.c === "drink");
+  const FOOD = ITEMS.filter(isFood);
+  const votable = id => !!byId[id] && !byId[id].booked && !isFood(byId[id]);
   const plannable = id => votable(id) && byId[id].col !== "diy" && typeof byId[id].p === "number";
 
   // ── Local state ──
@@ -939,14 +961,14 @@ const ITEMS = [
   }
   function itemsFor(col) {
     const g = GROUPS.find(x => x.id === S.group);
-    let list = ITEMS.filter(i => i.port === S.port && i.col === col && (!g.cats || g.cats.includes(i.c)));
+    let list = ITEMS.filter(i => i.port === S.port && i.col === col && !isFood(i) && (!g.cats || g.cats.includes(i.c)));
     if (S.sort === "price") list = list.slice().sort((a, b) => (a.p ?? 0) - (b.p ?? 0));
     if (S.sort === "easy") { const o = { Easy: 0, Moderate: 1, Active: 2 }; list = list.slice().sort((a, b) => o[a.l] - o[b.l]); }
     return list.slice().sort((a, b) => (b.booked ? 1 : 0) - (a.booked ? 1 : 0));
   }
   function renderPort() {
     const p = PORTS.find(x => x.id === S.port);
-    const portItems = ITEMS.filter(i => i.port === S.port);
+    const portItems = ITEMS.filter(i => i.port === S.port && !isFood(i));
     const present = GROUPS.filter(g => !g.cats || portItems.some(i => g.cats.includes(i.c)));
     if (!present.find(g => g.id === S.group)) S.group = "all";
     const counts = Object.fromEntries(COLS.map(c => [c.id, itemsFor(c.id).length]));
@@ -1138,17 +1160,42 @@ const ITEMS = [
     }
   }
 
+  // ── Food guide ──
+  const CITY = { jnu: "Juneau, AK", isp: "Hoonah, AK", sit: "Sitka, AK", ktn: "Ketchikan, AK", vic: "Victoria, BC" };
+  const FOOD_TIPS = {
+    jnu: "We’re in port through dinner, so this is the big food stop.",
+    isp: "Evening visit. Spots by the dock may close early, so eat soon after we arrive.",
+    sit: "Lunch stop. Free shuttles run between the ship and downtown.",
+    ktn: "Early arrival, so a lot of places open late morning. Pioneer Cafe is the breakfast pick.",
+    vic: "We arrive at 8 PM, so pubs are the best bet.",
+  };
+  function renderFood() {
+    $("#foodPorts").innerHTML = PORTS.map(p => {
+      const spots = FOOD.filter(i => i.port === p.id);
+      if (!spots.length) return "";
+      return `<section class="food-port"><h3>${esc(p.name)}</h3><div class="when">${esc(p.date)}, ${esc(p.time)}</div>
+        <p class="food-tip">${esc(FOOD_TIPS[p.id] || "")}</p>
+        <div class="food-list">${spots.map(i => `<article class="food-card"><div class="ico" aria-hidden="true">${ICONS[i.c] || "🍽️"}</div><div>
+          <h4>${esc(i.n)}</h4><div class="meta"><span class="price">${esc(i.k)}</span><span>${i.c === "drink" ? "Drinks" : "Food"}</span></div>
+          <p class="desc">${esc(i.t)}</p>
+          <a class="map" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.n + ", " + CITY[p.id])}" target="_blank" rel="noopener">📍 Map</a>
+        </div></article>`).join("")}</div></section>`;
+    }).join("");
+  }
+  function setMode(m, fromClick) {
+    if (!["vote", "results", "food"].includes(m)) m = "vote";
+    S.mode = m;
+    document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === m));
+    $("#voteView").hidden = m !== "vote"; $("#resultsView").hidden = m !== "results"; $("#foodView").hidden = m !== "food";
+    $("#fab").style.visibility = m === "vote" ? "" : "hidden";
+    if (fromClick) { try { history.replaceState(null, "", m === "vote" ? location.pathname + location.search : "#" + m); } catch (e) {} }
+    if (m === "results") { renderResults(); refresh(); }
+  }
+
   // ── Events ──
   document.addEventListener("click", e => {
     const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.mode) {
-      S.mode = t.dataset.mode;
-      document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === S.mode));
-      $("#voteView").hidden = S.mode !== "vote"; $("#resultsView").hidden = S.mode !== "results";
-      $("#fab").style.visibility = S.mode === "vote" ? "" : "hidden";
-      if (S.mode === "results") { renderResults(); refresh(); }
-      return;
-    }
+    if (t.dataset.mode) { setMode(t.dataset.mode, true); return; }
     if (t.dataset.port) { S.port = t.dataset.port; S.group = "all"; store.set("aks.port", S.port); renderTabs(); renderPort(); $("#portTabs").scrollIntoView({ block: "nearest" }); return; }
     if (t.dataset.group) { S.group = t.dataset.group; renderPort(); return; }
     if (t.dataset.colsw) { S.col = t.dataset.colsw; renderPort(); return; }
@@ -1197,6 +1244,10 @@ const ITEMS = [
 
   renderPlanned();
   renderVote();
+  renderFood();
+  setMode((location.hash || "").slice(1));
+  if (S.mode === "food") setTimeout(() => document.querySelector(".modes").scrollIntoView({ block: "start" }), 50);
+  window.addEventListener("hashchange", () => setMode((location.hash || "").slice(1)));
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
