@@ -141,6 +141,26 @@ body.is-locked .vote { opacity: .8; }
 #planBody .pick-row { padding: 8px 4px; }
 .seg .sm { display: none; }
 
+.foodswitch { margin: 6px 0 4px; }
+.rec-add { margin: 14px 0; }
+.rec-form { background: var(--surface); border: 2px solid var(--glacier); border-radius: 16px; padding: 14px; display: grid; gap: 10px; max-width: 560px; }
+.rec-form h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.3rem; }
+.rec-form label { display: grid; gap: 4px; font-weight: 600; font-size: .92rem; }
+.rec-form input, .rec-form select { padding: 9px 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--surface-2); font-weight: 500; }
+.rec-form input:focus, .rec-form select:focus { border-color: var(--glacier); outline: none; }
+.rec-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rec-hits { display: grid; gap: 6px; }
+.rec-hit { text-align: left; border: 2px solid var(--line); background: var(--surface-2); border-radius: 12px; padding: 8px 12px; }
+.rec-hit:hover { border-color: var(--glacier); }
+.rec-hit b { display: block; } .rec-hit span { font-size: .85rem; color: var(--ink-soft); }
+.rec-picked { font-size: .88rem; color: var(--ink-soft); }
+.osm { margin: 0; font-size: .75rem; color: var(--ink-soft); }
+.linkish { border: 0; background: none; padding: 0 4px; color: var(--glacier); font-weight: 600; font-size: .88rem; text-decoration: underline; }
+.rec-list { margin: 18px 0; }
+.rec-list h3 { margin: 0 0 8px; font-family: var(--display); font-weight: 400; font-size: 1.4rem; }
+.rec-list h3 span { font-family: var(--body); font-size: .85rem; color: var(--ink-soft); }
+.rec-list .food-card { margin-bottom: 8px; }
+
 /* ── Mode switch ── */
 .modes { display: flex; justify-content: center; margin: 18px 0 4px; }
 .seg { display: inline-flex; background: var(--surface); border: 2px solid var(--ink); border-radius: 999px; padding: 3px; gap: 2px; box-shadow: var(--shadow); }
@@ -376,8 +396,16 @@ footer p { max-width: 70ch; margin: 6px auto; }
 
 <div id="foodView" hidden>
   <div class="wrap results">
-    <div class="port-head"><h2>Food guide</h2><p>Where to eat and drink in each port, for when we’re off the ship. Hours change, so tap Map to check before walking over.</p></div>
+    <div class="port-head"><h2>Food guide</h2><p>Where to eat and drink at each stop. Hours change, so tap Map to check before walking over.</p></div>
+    <div class="foodswitch"><div class="seg" role="group" aria-label="Food guide section">
+      <button type="button" data-foodsec="research" aria-pressed="true">Researched spots</button>
+      <button type="button" data-foodsec="family" aria-pressed="false">Family lists <span class="badge" id="recCount">0</span></button>
+    </div></div>
     <div id="foodPorts"></div>
+    <div id="familyFood" hidden>
+      <div class="rec-add" id="recAdd"></div>
+      <div id="recLists"></div>
+    </div>
   </div>
 </div>
 
@@ -421,7 +449,7 @@ const PORTS = [
 // col: hal = Holland America, ind = independent, diy = on our own
 const ITEMS = [
   // ───────── JUNEAU · Holland America ─────────
-  { id: "jnu-h1", port: "jnu", col: "hal", n: "Whale Watching & Wildlife Quest", p: 214.95, d: "4 hr", l: "Easy", c: "whale", booked: "Mark & Molly bought this for everyone",
+  { id: "jnu-h1", port: "jnu", col: "hal", n: "Whale Watching & Wildlife Quest", p: 214.95, d: "4 hr", l: "Easy", c: "whale",
     t: "Catamaran from Auke Bay into Stephens Passage, one of the best humpback feeding grounds in Alaska. Warm cabin, big windows, naturalist on board.",
     m: "Whale sighting guaranteed June through August or $100 cash back. Restrooms on board." },
   { id: "jnu-h2", port: "jnu", col: "hal", n: "Evening Whale Quest with Alaska Cuisine", p: 239.95, d: "3½ hr", l: "Easy", c: "whale", x: ["Dinner"],
@@ -430,7 +458,7 @@ const ITEMS = [
   { id: "jnu-h3", port: "jnu", col: "hal", n: "Discover Alaska’s Whales (small group)", p: 229.95, d: "3¾ hr", l: "Easy", c: "whale",
     t: "Max 20 people on a research vessel. You help log whale behavior for a university program, plus a touch tank.",
     m: "Whale guarantee mid-May to mid-September ($100 refund). Short walk down a sloped ramp to the boat." },
-  { id: "jnu-h4", port: "jnu", col: "hal", n: "Whales & Mendenhall Glacier Trail (small group)", p: 259.95, d: "5 hr", l: "Moderate", c: "whale",
+  { id: "jnu-h4", port: "jnu", col: "hal", n: "Whales & Mendenhall Glacier Trail (small group)", p: 259.95, d: "5 hr", l: "Moderate", c: "whale", booked: "Mark & Molly bought this for everyone", ov: ["whale", "glacier"],
     t: "Two-in-one: a private glacier-side forest trail, then a small safari boat for whales. Max 20 people.",
     m: "About a mile of easy gravel trail. Lap children under 2 ride free. Whale guarantee in season." },
   { id: "jnu-h5", port: "jnu", col: "hal", n: "Whales & Mendenhall Photo Safari", p: 249.95, d: "5 hr", l: "Moderate", c: "whale", x: ["Age 10+"],
@@ -847,7 +875,7 @@ const ITEMS = [
   ];
   const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
   const BOOKED = ITEMS.filter(i => i.booked);
-  const bookedWhalePorts = new Set(BOOKED.filter(i => i.c === "whale").map(i => i.port));
+  const overlaps = i => !i.booked && BOOKED.some(bk => bk.port === i.port && (bk.ov || [bk.c]).includes(i.c));
   const isFood = i => i.col === "diy" && (i.c === "food" || i.c === "drink");
   const FOOD = ITEMS.filter(isFood);
   const votable = id => !!byId[id] && !byId[id].booked && !isFood(byId[id]);
@@ -978,7 +1006,7 @@ const ITEMS = [
     }
     const r = b.ranks[i.id] || 0;
     let tags = (i.x || []).map(x => `<span class="tag">${esc(x)}</span>`).join("");
-    if (i.c === "whale" && bookedWhalePorts.has(i.port)) tags += `<span class="tag warn">Overlaps our booked whale trip</span>`;
+    if (overlaps(i)) tags += `<span class="tag warn">Overlaps our booked trip</span>`;
     if (i.col === "ind") tags += `<span class="tag ${i.g === "Yes" ? "g" : ""}">Return guarantee: ${esc(i.g || "Ask")}</span>`;
     const hasMore = !!i.m || i.t.length > 110;
     return `<article class="card${r ? " ranked" : ""}${open ? " open" : ""}" data-id="${i.id}">${head(tags)}
@@ -1270,6 +1298,152 @@ const ITEMS = [
         </div></article>`).join("")}</div></section>`;
     }).join("");
   }
+
+  // ── Family food lists ──
+  const REC_TABLE = SB_URL + "/rest/v1/alaska_food_recs";
+  const STOPS = [
+    { id: "Seattle", label: "Seattle", city: "Seattle, WA", box: [-122.46, 47.74, -122.22, 47.49] },
+    { id: "Juneau", label: "Juneau", city: "Juneau, AK", box: [-134.70, 58.45, -134.30, 58.25] },
+    { id: "Icy Strait Point", label: "Icy Strait Point (Hoonah)", city: "Hoonah, AK", box: [-135.50, 58.14, -135.35, 58.08] },
+    { id: "Sitka", label: "Sitka", city: "Sitka, AK", box: [-135.45, 57.12, -135.25, 57.02] },
+    { id: "Ketchikan", label: "Ketchikan", city: "Ketchikan, AK", box: [-131.80, 55.42, -131.55, 55.30] },
+    { id: "Victoria", label: "Victoria, BC", city: "Victoria, BC", box: [-123.45, 48.48, -123.30, 48.40] },
+  ];
+  const stopById = Object.fromEntries(STOPS.map(s => [s.id, s]));
+  const R = { sec: "research", recs: [], state: "loading", adding: false, who: "", name: "", stop: "Juneau", hits: null, searching: false, picked: null, msg: "", err: false, busy: false };
+  const recTokens = () => store.get("aks.foodTokens", {});
+  const mapUrl = (name, where) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(name + ", " + where);
+
+  async function loadRecs() {
+    try {
+      const res = await fetch(REC_TABLE + "?select=id,added_by,name,stop,address,created_at&order=created_at.asc", { headers: { apikey: SB_KEY, Accept: "application/json" } });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      R.recs = Array.isArray(data) ? data.filter(r => r && FAMILY.includes(r.added_by) && stopById[r.stop] && typeof r.name === "string") : [];
+      R.state = "ready";
+    } catch (e) { R.state = R.recs.length ? "stale" : "error"; }
+    $("#recCount").textContent = R.recs.length;
+    if (S.mode === "food" && R.sec === "family") renderRecLists();
+  }
+  function renderRecAdd() {
+    const el = $("#recAdd");
+    if (!R.adding) { el.innerHTML = `<button type="button" class="btn primary" id="recOpen">+ Add a food spot</button>`; return; }
+    const who = R.who || S.who;
+    el.innerHTML = `<div class="rec-form">
+      <h3>Add a food spot</h3>
+      <label>Who’s adding? <select id="recWho"><option value="">Pick your name</option>${FAMILY.map(n => `<option value="${n}"${n === who ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+      <label>Where? <select id="recStop">${STOPS.map(s => `<option value="${esc(s.id)}"${s.id === R.stop ? " selected" : ""}>${esc(s.label)}</option>`).join("")}</select></label>
+      <label>Restaurant or bar name <input id="recName" type="text" maxlength="120" placeholder="e.g. Tracy’s King Crab Shack" value="${esc(R.picked ? R.picked.name : R.name)}"></label>
+      <div class="rec-row"><button type="button" class="btn small" id="recSearch" ${R.searching ? "disabled" : ""}>${R.searching ? "Searching…" : "🔎 Search map"}</button>
+        ${R.picked ? `<span class="rec-picked">📍 ${esc(R.picked.address)} <button type="button" class="linkish" id="recUnpick">change</button></span>` : ""}</div>
+      ${R.hits ? (R.hits.length ? `<div class="rec-hits">${R.hits.map((x, k) => `<button type="button" class="rec-hit" data-hit="${k}"><b>${esc(x.name)}</b><span>${esc(x.address)}</span></button>`).join("")}</div>`
+        : `<p class="note">No matches nearby. You can still add it as typed.</p>`) : ""}
+      ${R.hits ? `<p class="osm">Map search © OpenStreetMap contributors</p>` : ""}
+      <div class="rec-row"><button type="button" class="btn primary" id="recSave" ${R.busy ? "disabled" : ""}>${R.busy ? "Adding…" : "Add to my list"}</button><button type="button" class="btn" id="recCancel">Cancel</button></div>
+      ${R.msg ? `<p class="note${R.err ? " err" : ""}" role="status">${esc(R.msg)}</p>` : ""}
+    </div>`;
+  }
+  function renderRecLists() {
+    renderRecAdd();
+    const el = $("#recLists"), mine = recTokens();
+    if (R.state === "loading") { el.innerHTML = `<p class="note">Loading family lists…</p>`; return; }
+    if (R.state === "error") { el.innerHTML = `<div class="res-empty">Can’t load family lists right now. Try again in a minute.</div>`; return; }
+    if (!R.recs.length) { el.innerHTML = `<div class="res-empty">No family picks yet. Found somewhere you want to try? Add it above.</div>`; return; }
+    const order = Object.fromEntries(STOPS.map((s, k) => [s.id, k]));
+    el.innerHTML = FAMILY.filter(n => R.recs.some(r => r.added_by === n)).map(n => {
+      const list = R.recs.filter(r => r.added_by === n).sort((a, b) => order[a.stop] - order[b.stop]);
+      return `<section class="rec-list"><h3>${esc(n)}’s list <span>${list.length} spot${list.length === 1 ? "" : "s"}</span></h3>${list.map(r => {
+        const s = stopById[r.stop];
+        return `<article class="food-card rec"><div class="ico" aria-hidden="true">🍽️</div><div>
+          <h4>${esc(r.name)}</h4><div class="meta"><span class="tag">${esc(s.label)}</span></div>
+          ${r.address ? `<p class="desc">${esc(r.address)}</p>` : ""}
+          <div class="rec-row"><a class="map" href="${mapUrl(r.name, r.address || s.city)}" target="_blank" rel="noopener">📍 Map</a>
+          ${mine[r.id] ? `<button type="button" class="linkish" data-recdel="${esc(r.id)}">Remove</button>` : ""}</div>
+        </div></article>`;
+      }).join("")}</section>`;
+    }).join("");
+  }
+  function setFoodSec(sec) {
+    R.sec = sec === "family" ? "family" : "research";
+    document.querySelectorAll("[data-foodsec]").forEach(b => b.setAttribute("aria-pressed", b.dataset.foodsec === R.sec));
+    $("#foodPorts").hidden = R.sec !== "research"; $("#familyFood").hidden = R.sec !== "family";
+    if (R.sec === "family") { renderRecLists(); loadRecs(); }
+  }
+  function readForm() {
+    const w = $("#recWho"), n = $("#recName"), s = $("#recStop");
+    if (w) R.who = w.value; if (n) R.name = n.value; if (s) R.stop = s.value;
+  }
+  async function searchMap() {
+    readForm();
+    const q = R.name.trim(); if (!q || R.searching) { if (!q) { R.msg = "Type a name first."; R.err = true; renderRecAdd(); } return; }
+    const s = stopById[R.stop];
+    R.searching = true; R.hits = null; R.msg = ""; R.picked = null; renderRecAdd();
+    try {
+      const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&bounded=1&viewbox=" + s.box.join(",") + "&q=" + encodeURIComponent(q);
+      const res = await fetch(url, { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      R.hits = (Array.isArray(data) ? data : []).slice(0, 5).map(x => {
+        const a = x.address || {};
+        const street = [a.house_number, a.road].filter(Boolean).join(" ");
+        const town = a.city || a.town || a.village || "";
+        const name = x.name || String(x.display_name || "").split(",")[0] || q;
+        return { name: name.slice(0, 120), address: ([street, town].filter(Boolean).join(", ") || String(x.display_name || "")).slice(0, 300) };
+      });
+    } catch (e) { R.hits = null; R.msg = "Map search isn’t working right now. You can still add it as typed."; R.err = true; }
+    R.searching = false; renderRecAdd();
+  }
+  async function saveRec() {
+    readForm();
+    const who = R.who || S.who, name = (R.picked ? R.picked.name : R.name).trim();
+    if (!FAMILY.includes(who)) { R.msg = "Pick your name first."; R.err = true; renderRecAdd(); return; }
+    if (!name) { R.msg = "Type the restaurant name."; R.err = true; renderRecAdd(); return; }
+    if (R.busy) return;
+    R.busy = true; R.msg = ""; renderRecAdd();
+    const id = crypto.randomUUID(), token = newToken();
+    try {
+      const res = await fetch(REC_TABLE, { method: "POST", headers: { apikey: SB_KEY, "Content-Type": "application/json", Prefer: "return=minimal" },
+        body: JSON.stringify({ id, added_by: who, name: name.slice(0, 120), stop: R.stop, address: R.picked ? R.picked.address : null, delete_token_hash: await sha256hex(token) }) });
+      if (res.status === 409) throw Object.assign(new Error("dup"), { kind: "dup" });
+      if (!res.ok) throw Object.assign(new Error("HTTP " + res.status), { kind: res.status === 400 ? "full" : "net" });
+      const t = recTokens(); t[id] = token; store.set("aks.foodTokens", t);
+      R.msg = `Added ${name} to ${who}’s list.`; R.err = false; R.name = ""; R.picked = null; R.hits = null; R.who = who;
+      await loadRecs();
+    } catch (e) {
+      R.err = true;
+      R.msg = e.kind === "dup" ? `${name} is already on ${who}’s list for that stop.` : e.kind === "full" ? "Couldn’t add that one. The list may be full (40 spots max)." : "Couldn’t add it just now. Check your connection and try again.";
+    }
+    R.busy = false; renderRecLists();
+  }
+  async function deleteRec(id) {
+    const tok = recTokens()[id]; if (!tok) return;
+    const r = R.recs.find(x => x.id === id);
+    if (!window.confirm(`Remove ${r ? r.name : "this spot"} from the list?`)) return;
+    try {
+      const ok = await rpc("delete_alaska_food_rec", { p_id: id, p_token: tok });
+      const t = recTokens(); delete t[id]; store.set("aks.foodTokens", t);
+      if (ok === true) R.recs = R.recs.filter(x => x.id !== id);
+      else { R.msg = "This device can’t remove that one."; R.err = true; }
+    } catch (e) { R.msg = "Couldn’t remove it just now. Try again in a minute."; R.err = true; }
+    await loadRecs(); renderRecLists();
+  }
+  document.addEventListener("click", e => {
+    const t = e.target.closest("button"); if (!t) return;
+    if (t.dataset.foodsec) { setFoodSec(t.dataset.foodsec); return; }
+    if (t.id === "recOpen") { R.adding = true; R.msg = ""; R.who = R.who || S.who; renderRecAdd(); const n = $("#recName"); if (n) n.focus(); return; }
+    if (t.id === "recCancel") { R.adding = false; R.hits = null; R.picked = null; R.msg = ""; renderRecAdd(); return; }
+    if (t.id === "recSearch") { searchMap(); return; }
+    if (t.dataset.hit) { readForm(); R.picked = R.hits[+t.dataset.hit]; R.hits = null; renderRecAdd(); return; }
+    if (t.id === "recUnpick") { readForm(); R.picked = null; renderRecAdd(); return; }
+    if (t.id === "recSave") { saveRec(); return; }
+    if (t.dataset.recdel) { deleteRec(t.dataset.recdel); return; }
+  });
+  document.addEventListener("change", e => {
+    if (e.target.id === "recStop") { readForm(); R.hits = null; R.picked = null; renderRecAdd(); }
+    if (e.target.id === "recWho") readForm();
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "recName") { e.preventDefault(); searchMap(); } });
+
   function setMode(m, fromClick) {
     if (!["vote", "plan", "results", "food"].includes(m)) m = "vote";
     S.mode = m;
@@ -1279,6 +1453,7 @@ const ITEMS = [
     if (fromClick) { try { history.replaceState(null, "", m === "vote" ? location.pathname + location.search : "#" + m); } catch (e) {} }
     if (m === "results") { renderResults(); refresh(); }
     if (m === "plan") { planMsg = ""; renderPlan(); }
+    if (m === "food" && R.sec === "family") { renderRecLists(); loadRecs(); }
   }
 
   // ── Events ──
@@ -1342,7 +1517,8 @@ const ITEMS = [
   if (S.mode === "food") setTimeout(() => document.querySelector(".modes").scrollIntoView({ block: "start" }), 50);
   window.addEventListener("hashchange", () => setMode((location.hash || "").slice(1)));
   refresh();
-  setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+  loadRecs();
+  setInterval(() => { if (!document.hidden) { refresh(); if (S.mode === "food") loadRecs(); } }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 })();
 </script>
