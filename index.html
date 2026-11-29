@@ -863,6 +863,7 @@ const ITEMS = [
     col: "hal", group: "all", sort: "default", open: new Set(), mode: "vote",
     who: FAMILY.includes(store.get("aks.who", "")) ? store.get("aks.who", "") : "",
     ballots: store.get("aks.ballots3", {}),
+    tokens: store.get("aks.resetTokens", {}),
   };
   if (!PORTS.find(p => p.id === S.port)) S.port = "jnu";
   let rows = [], dbState = "loading", saveMsg = "", saveErr = false, saving = false, nudge = false, planMsg = "";
@@ -892,7 +893,8 @@ const ITEMS = [
   }
   const starCount = () => Object.keys(cur().ranks).length;
   const isEmpty = b => !b || !Object.keys(b.ranks || {}).length;
-  function persist() { store.set("aks.ballots3", S.ballots); store.set("aks.who", S.who); }
+  function persist() { store.set("aks.ballots3", S.ballots); store.set("aks.who", S.who); store.set("aks.resetTokens", S.tokens); }
+  const canReset = () => locked() && !!S.tokens[S.who];
 
   // Submitted ballots from the table, one per family member.
   function boardBallots() {
@@ -927,7 +929,9 @@ const ITEMS = [
     document.body.classList.toggle("is-locked", locked());
     const lk = $("#lockedNote");
     lk.hidden = !locked();
-    if (locked()) lk.textContent = `${S.who} already submitted, so these picks are locked. Want a redo? Ask Matt to clear your entry.`;
+    if (locked()) lk.textContent = canReset()
+      ? `${S.who} already submitted, so these picks are locked. Want to change them? Tap My picks, then Redo my picks.`
+      : `${S.who} already submitted, so these picks are locked. Need a redo? Ask Matt to clear your entry.`;
   }
   function selectWho(name) {
     S.who = FAMILY.includes(name) ? name : "";
@@ -1056,10 +1060,10 @@ const ITEMS = [
     }
     const hasPicks = !isEmpty(b);
     html += `<div class="actions">
-      ${isLocked ? `<button type="button" class="btn primary" id="goPlan">Build my plan</button>` : `<button type="button" class="btn primary" id="saveBtn" ${saving || !S.who || !hasPicks || dbState === "error" ? "disabled" : ""}>${saving ? "Submitting…" : "Submit my picks"}</button>`}
+      ${isLocked ? `<button type="button" class="btn primary" id="goPlan">Build my plan</button>${canReset() ? `<button type="button" class="btn" id="resetBtn" ${saving ? "disabled" : ""}>${saving ? "Resetting…" : "Redo my picks"}</button>` : ""}` : `<button type="button" class="btn primary" id="saveBtn" ${saving || !S.who || !hasPicks || dbState === "error" ? "disabled" : ""}>${saving ? "Submitting…" : "Submit my picks"}</button>`}
       <button type="button" class="btn" id="copyBtn">Copy my picks</button></div>`;
     if (saveMsg) html += `<p class="note${saveErr ? " err" : ""}" role="status">${esc(saveMsg)}</p>`;
-    else if (isLocked) html += `<p class="note">${esc(S.who)}’s picks are submitted and locked. Need a redo? Ask Matt to clear your entry.</p>`;
+    else if (isLocked) html += `<p class="note">${esc(S.who)}’s picks are submitted and locked. ${canReset() ? "Changed your mind? Tap Redo my picks." : "Need a redo? Ask Matt to clear your entry."}</p>`;
     else if (!S.who) html += `<p class="note">Pick your name at the top to start.</p>`;
     else if (hasPicks) html += `<p class="note">You only get one submission, so double-check before you hit Submit.</p>`;
     if (dbState === "error" && !isLocked) html += `<p class="note err">Can’t reach the family board right now. Try again in a minute, or copy your picks and text them.</p>`;
@@ -1114,6 +1118,18 @@ const ITEMS = [
     if (!res.ok) { const err = new Error("HTTP " + res.status); err.status = res.status; throw err; }
     return method === "GET" ? res.json() : null;
   }
+  async function rpc(fn, body) {
+    const res = await fetch(SB_URL + "/rest/v1/rpc/" + fn, {
+      method: "POST", headers: { apikey: SB_KEY, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body),
+    });
+    if (!res.ok) { const err = new Error("HTTP " + res.status); err.status = res.status; throw err; }
+    return res.json();
+  }
+  function newToken() { const a = new Uint8Array(32); crypto.getRandomValues(a); return Array.from(a, x => x.toString(16).padStart(2, "0")).join(""); }
+  async function sha256hex(s) {
+    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+    return Array.from(new Uint8Array(d), x => x.toString(16).padStart(2, "0")).join("");
+  }
   async function refresh() {
     try {
       const data = await api("GET");
@@ -1133,16 +1149,37 @@ const ITEMS = [
     if (!window.confirm(`Submit picks as ${S.who}? You only get one submission, and your stars lock after this.`)) return;
     saving = true; saveMsg = ""; renderSheet();
     try {
-      await api("POST", { name: S.who, ranks: c.ranks, curious: {}, total: 0 });
+      const token = newToken();
+      await api("POST", { name: S.who, ranks: c.ranks, curious: {}, total: 0, reset_token_hash: await sha256hex(token) });
+      S.tokens[S.who] = token; persist();
       saveMsg = `Submitted! ${S.who}’s picks are on the family board. Next, tap Build my plan to see what your ideal trip costs.`; saveErr = false;
       b.dirty = false; persist();
       await refresh();
     } catch (e) {
       saveErr = true;
-      if (e.status === 409) { saveMsg = `${S.who} already submitted, so this one didn’t go through. Ask Matt if you need a redo.`; await refresh(); }
+      if (e.status === 409) { saveMsg = `${S.who} already submitted from another device, so this one didn’t go through. Ask Matt if you need a redo.`; await refresh(); }
       else saveMsg = "Couldn’t submit just now. Check your connection and try again, or copy your picks and text them.";
     }
     saving = false; renderSheet();
+  }
+  async function resetVote() {
+    if (!canReset() || saving) return;
+    if (!window.confirm(`Redo ${S.who}’s picks? This takes your submission off the family board so you can change your stars and submit again. Your current stars stay on this device.`)) return;
+    saving = true; saveMsg = ""; renderSheet();
+    try {
+      const ok = await rpc("reset_alaska_vote", { p_name: S.who, p_token: S.tokens[S.who] });
+      if (ok === true) {
+        delete S.tokens[S.who];
+        const b = cur(); b.dirty = true; persist();
+        saveMsg = "Your submission is cleared. Change whatever you want, then submit again."; saveErr = false;
+        rows = rows.filter(r => r.name !== S.who);
+        await refresh();
+      } else {
+        delete S.tokens[S.who]; persist();
+        saveErr = true; saveMsg = "This device can’t reset that submission. Ask Matt to clear it.";
+      }
+    } catch (e) { saveErr = true; saveMsg = "Couldn’t reset just now. Check your connection and try again."; }
+    saving = false; renderSheet(); renderWho();
   }
   async function copy() {
     const text = picksText();
@@ -1289,6 +1326,7 @@ const ITEMS = [
     if (t.id === "closeSheet") { closeSheet(); return; }
     if (t.id === "saveBtn") { save(); return; }
     if (t.id === "copyBtn") { copy(); return; }
+    if (t.id === "resetBtn") { resetVote(); return; }
   });
   $("#sheetBg").addEventListener("click", closeSheet);
   document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#sheet").classList.contains("show")) closeSheet(); });
