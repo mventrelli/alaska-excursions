@@ -161,6 +161,13 @@ body.is-locked .vote { opacity: .8; }
 .rec-list h3 span { font-family: var(--body); font-size: .85rem; color: var(--ink-soft); }
 .rec-list .food-card { margin-bottom: 8px; }
 
+.browse { margin: 26px 0 10px; background: var(--surface); border: 2px dashed var(--glacier); border-radius: 16px; padding: 14px; display: grid; gap: 10px; max-width: 560px; }
+.browse h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.3rem; }
+.browse select { padding: 9px 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--surface-2); font-weight: 600; }
+.browse-chips { flex-wrap: wrap !important; overflow: visible !important; }
+.browse-link { text-decoration: none; color: var(--ink); }
+.browse .note { margin: 0; }
+
 /* ── Mode switch ── */
 .modes { display: flex; justify-content: center; margin: 18px 0 4px; }
 .seg { display: inline-flex; background: var(--surface); border: 2px solid var(--ink); border-radius: 999px; padding: 3px; gap: 2px; box-shadow: var(--shadow); }
@@ -405,6 +412,7 @@ footer p { max-width: 70ch; margin: 6px auto; }
     <div id="familyFood" hidden>
       <div class="rec-add" id="recAdd"></div>
       <div id="recLists"></div>
+      <section class="browse" id="browse" aria-labelledby="browseTitle"></section>
     </div>
   </div>
 </div>
@@ -1363,11 +1371,29 @@ const ITEMS = [
       }).join("")}</section>`;
     }).join("");
   }
+  const BROWSE_CATS = [
+    { id: "Restaurants", label: "All" }, { id: "Seafood", label: "🦀 Seafood" }, { id: "Coffee", label: "☕ Coffee" },
+    { id: "Breakfast", label: "🍳 Breakfast" }, { id: "Bars", label: "🍺 Bars" },
+  ];
+  const B = { stop: "Juneau", cat: "Restaurants" };
+  function renderBrowse() {
+    const s = stopById[B.stop];
+    const yelp = "https://www.yelp.com/search?find_desc=" + encodeURIComponent(B.cat) + "&find_loc=" + encodeURIComponent(s.city);
+    const gmaps = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(B.cat.toLowerCase() + " in " + s.city);
+    $("#browse").innerHTML = `<h3 id="browseTitle">Find more food in</h3>
+      <select id="browseStop" aria-label="Stop">${STOPS.map(x => `<option value="${esc(x.id)}"${x.id === B.stop ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select>
+      <div class="chips browse-chips">${BROWSE_CATS.map(c => `<button type="button" class="chip" data-bcat="${c.id}" aria-pressed="${c.id === B.cat}">${esc(c.label)}</button>`).join("")}</div>
+      <div class="rec-row">
+        <a class="btn browse-link" id="yelpLink" href="${yelp}" target="_blank" rel="noopener">Search Yelp</a>
+        <a class="btn browse-link" id="gmapsLink" href="${gmaps}" target="_blank" rel="noopener">Search Google Maps</a>
+      </div>
+      <p class="note">Found one? <button type="button" class="linkish" id="browseAdd">Add it to your list</button></p>`;
+  }
   function setFoodSec(sec) {
     R.sec = sec === "family" ? "family" : "research";
     document.querySelectorAll("[data-foodsec]").forEach(b => b.setAttribute("aria-pressed", b.dataset.foodsec === R.sec));
     $("#foodPorts").hidden = R.sec !== "research"; $("#familyFood").hidden = R.sec !== "family";
-    if (R.sec === "family") { renderRecLists(); loadRecs(); }
+    if (R.sec === "family") { renderRecLists(); renderBrowse(); loadRecs(); }
   }
   function readForm() {
     const w = $("#recWho"), n = $("#recName"), s = $("#recStop");
@@ -1437,10 +1463,16 @@ const ITEMS = [
     if (t.id === "recUnpick") { readForm(); R.picked = null; renderRecAdd(); return; }
     if (t.id === "recSave") { saveRec(); return; }
     if (t.dataset.recdel) { deleteRec(t.dataset.recdel); return; }
+    if (t.dataset.bcat) { B.cat = t.dataset.bcat; renderBrowse(); return; }
+    if (t.id === "browseAdd") {
+      R.adding = true; R.stop = B.stop; R.who = R.who || S.who; R.hits = null; R.picked = null; R.msg = ""; R.name = "";
+      renderRecAdd(); $("#recAdd").scrollIntoView({ block: "start", behavior: "smooth" }); const n = $("#recName"); if (n) n.focus({ preventScroll: true }); return;
+    }
   });
   document.addEventListener("change", e => {
     if (e.target.id === "recStop") { readForm(); R.hits = null; R.picked = null; renderRecAdd(); }
     if (e.target.id === "recWho") readForm();
+    if (e.target.id === "browseStop") { B.stop = e.target.value; renderBrowse(); }
   });
   document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "recName") { e.preventDefault(); searchMap(); } });
 
@@ -1453,7 +1485,7 @@ const ITEMS = [
     if (fromClick) { try { history.replaceState(null, "", m === "vote" ? location.pathname + location.search : "#" + m); } catch (e) {} }
     if (m === "results") { renderResults(); refresh(); }
     if (m === "plan") { planMsg = ""; renderPlan(); }
-    if (m === "food" && R.sec === "family") { renderRecLists(); loadRecs(); }
+    if (m === "food" && R.sec === "family") { renderRecLists(); renderBrowse(); loadRecs(); }
   }
 
   // ── Events ──
